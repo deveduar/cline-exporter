@@ -28,6 +28,9 @@ python cline_exporter.py export --mode full
 # Full transcript plus the complete JSONL archive
 python cline_exporter.py export --mode full --jsonl
 
+# Full transcript, legacy JSONL, and all-part corpus in one run folder
+python cline_exporter.py export --mode full --jsonl --corpus --parts all
+
 # Truncate tool results only, keep reasoning untouched
 python cline_exporter.py export --mode full --truncate 4000 --truncate-thinking 0
 
@@ -42,6 +45,7 @@ python cline_exporter.py corpus
 ```
 
 Each run creates its own top-level folder so manifests never overwrite each other.
+A single `export` invocation writes its selected products into that one folder.
 Markdown files are grouped into `<YYYY-MM-DD>_<project>_<hash12>` project folders;
 the date is the newest included session in the project and the suffix is the first
 12 hex digits of SHA-256 over the canonical cwd/workspace-root key. Windows drive
@@ -53,6 +57,7 @@ products write a single file at the root of their run folder.
 | Command | Run folder | Output file(s) | Contents |
 |---------|------------|----------------|----------|
 | `export` | `<UTC>_<mode>` | `<YYYY-MM-DD>_<project>_<hash12>/<date>_<slug>_<mode>.md` | One Markdown file per session, grouped by project |
+| `export --jsonl --corpus` | `<UTC>_<mode>` | Markdown, `all_sessions.jsonl`, `corpus.jsonl` | All selected products in one run folder |
 | `jsonl` | `<UTC>_jsonl` | `all_sessions.jsonl` | One wrapped record per selected session (legacy) |
 | `jsonl --raw` | `<UTC>_jsonl` | `all_sessions_raw.jsonl` | One unwrapped `<id>.messages.json` document per file |
 | `memory` | `<UTC>_memory` | `memory.jsonl` | One record per root session with nested `subagents`, raw messages preserved |
@@ -81,6 +86,8 @@ python cline_exporter.py export [options]
 | `--limit N` | `all` | Maximum number of sessions (omit for all) |
 | `--out DIR` | `./exports` | Base output folder |
 | `--jsonl` | off | Also write `all_sessions.jsonl` with full raw session data |
+| `--corpus` | off | Also write `corpus.jsonl` in the same run folder |
+| `--parts PARTS` | `text` | Corpus part types with `--corpus` (`text`, `thinking`, `tool_use`, `tool_result`, `other`, or `all`) |
 | `--mode {conversation,full,prompts,tool-results}` | `conversation` | Detail level |
 | `--no-thinking` | off | `full` only: omit reasoning |
 | `--no-tools` | off | `full` only: omit tool calls and results |
@@ -175,7 +182,10 @@ python cline_exporter.py export --data-dir ./my_project_history
 python cline_exporter.py jsonl
 python cline_exporter.py jsonl --raw
 
-# Nested subagent memory and flattened corpus (each writes its own run folder)
+# Markdown, legacy JSONL, and flattened corpus in one run folder
+python cline_exporter.py export --mode full --jsonl --corpus --parts all
+
+# Nested subagent memory and standalone flattened corpus (each writes its own run folder)
 python cline_exporter.py memory
 python cline_exporter.py corpus
 python cline_exporter.py corpus --parts text,thinking
@@ -332,7 +342,9 @@ parts joined as plain text), `content` (the ordered flat parts with
 `message_count`, and `metadata` (the root session's metadata envelope).
 
 `--parts` accepts a comma-separated list of `text`, `thinking`, `tool_use`,
-`tool_result`, `other`, or `all`. The default is `text`. Child sessions are
+`tool_result`, `other`, or `all`. The default is `text`. `export --corpus`
+writes the same product into the Markdown run folder; `--parts` there requires
+`--corpus`. Child sessions are
 flattened into their root's document when their text is available; `thinking`,
 `tool_use`, and `tool_result` parts are only included when selected. Part types
 outside those four named kinds are emitted as `other` and keep their original

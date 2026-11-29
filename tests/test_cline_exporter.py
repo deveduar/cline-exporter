@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from cline_exporter import (
+    CORPUS_PARTS,
     _session_metadata,
     export_all,
     export_corpus,
@@ -234,6 +235,45 @@ class MarkdownLayoutTests(unittest.TestCase):
             self.assertEqual(Path(entries[sid]["absolute_file"]), run_dir / rel)
         top_dirs = [p.name for p in run_dir.iterdir() if p.is_dir()]
         self.assertEqual(sorted(top_dirs), sorted(folders))
+
+    def test_export_can_write_corpus_into_the_same_run(self):
+        make_session(
+            self.root,
+            "one",
+            cwd="/work/proj-one",
+            messages=[
+                text_msg("user", "hello one"),
+                thinking_msg("assistant", "hidden thought"),
+            ],
+            mtime="2026-03-04T00:00:00Z",
+        )
+        manifest = export_all(
+            self.root,
+            None,
+            self.out,
+            "full",
+            True,
+            True,
+            True,
+            0,
+            0,
+            "end",
+            write_jsonl_file=True,
+            write_corpus_file=True,
+            corpus_parts=("all",),
+        )
+        run_dir = Path(manifest["run_folder"])
+        self.assertEqual(
+            [p.name for p in self.out.iterdir() if p.is_dir()], [run_dir.name]
+        )
+        self.assertEqual(manifest["products"], ["markdown", "jsonl", "corpus"])
+        self.assertEqual(Path(manifest["jsonl_file"]), run_dir / "all_sessions.jsonl")
+        self.assertEqual(Path(manifest["corpus_file"]), run_dir / "corpus.jsonl")
+        self.assertTrue((run_dir / "corpus.jsonl").is_file())
+        doc = read_jsonl(manifest["corpus_file"])[0]
+        self.assertIn("hello one", doc["text"])
+        self.assertIn("hidden thought", doc["text"])
+        self.assertEqual(doc["parts"], list(CORPUS_PARTS))
 
     def test_date_prefix_uses_last_modified_then_created(self):
         make_session(
@@ -944,6 +984,37 @@ class CommandLineTests(unittest.TestCase):
                     self.assertNotIn("cli root text", doc["text"])
                 else:
                     self.assertIn("cli root text", doc["text"])
+
+    def test_cli_export_corpus_in_single_run(self):
+        result, out = self.cli(
+            "export",
+            "--mode",
+            "full",
+            "--jsonl",
+            "--corpus",
+            "--parts",
+            "all",
+            "--json",
+            out="export-corpus",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads(result.stdout)
+        run_dir = Path(manifest["run_folder"])
+        self.assertEqual(
+            [p.name for p in out.iterdir() if p.is_dir()], [run_dir.name]
+        )
+        self.assertEqual(manifest["products"], ["markdown", "jsonl", "corpus"])
+        self.assertEqual(Path(manifest["corpus_file"]), run_dir / "corpus.jsonl")
+        doc = read_jsonl(manifest["corpus_file"])[0]
+        self.assertIn("cli root text", doc["text"])
+        self.assertIn("cli hidden thought", doc["text"])
+
+    def test_cli_export_parts_requires_corpus(self):
+        result, _ = self.cli(
+            "export", "--parts", "all", "--json", out="parts-without-corpus"
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--parts requires --corpus", result.stderr)
 
     def test_cli_dry_run_json(self):
         for command, product in (

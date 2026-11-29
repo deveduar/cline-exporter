@@ -288,9 +288,17 @@ def export_all(
     session_ids=None,
     since=None,
     filter_text=None,
+    write_corpus_file=False,
+    corpus_parts=None,
 ):
     sessions = _select_sessions(sessions_root, limit, session_ids, since, filter_text)
     _prepare_project_folders(sessions)
+    selected_parts = _parse_parts(corpus_parts) if write_corpus_file else []
+    products = ["markdown"]
+    if write_jsonl_file:
+        products.append("jsonl")
+    if write_corpus_file:
+        products.append("corpus")
 
     if dry_run:
         sessions_meta = [_session_metadata(s) for s in sessions]
@@ -304,9 +312,13 @@ def export_all(
             "writes": False,
             "source": "cli",
             "product": "markdown",
+            "products": products,
             "project_count": len({s["project_folder"] for s in sessions_meta}),
             "mode": mode,
             "run_label": run_label or mode,
+            "jsonl_file": None,
+            "corpus_file": None,
+            "parts": selected_parts or None,
             "include_thinking": include_thinking,
             "include_tool_use": include_tool_use,
             "include_tool_results": include_tool_results,
@@ -345,8 +357,10 @@ def export_all(
         "run_folder": str(run_root),
         "source": "cli",
         "product": "markdown",
+        "products": products,
         "mode": mode,
         "run_label": run_label,
+        "parts": selected_parts or None,
         "include_thinking": include_thinking,
         "include_tool_use": include_tool_use,
         "include_tool_results": include_tool_results,
@@ -386,6 +400,24 @@ def export_all(
         manifest["jsonl_file"] = str(jsonl_file)
     else:
         manifest["jsonl_file"] = None
+
+    if write_corpus_file:
+        roots, children = build_session_tree(sessions)
+        corpus_file = run_root / CORPUS_FILENAME
+        write_jsonl(
+            corpus_file,
+            (
+                json.dumps(
+                    _corpus_payload(root, children, selected_parts),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                for root in roots
+            ),
+        )
+        manifest["corpus_file"] = str(corpus_file)
+    else:
+        manifest["corpus_file"] = None
 
     manifest_file = run_root / "manifest.json"
     manifest_file.write_text(
@@ -1098,6 +1130,20 @@ def build_parser():
         action="store_true",
         help="Also write all_sessions.jsonl with full raw session data",
     )
+    p_export.add_argument(
+        "--corpus",
+        action="store_true",
+        help="Also write corpus.jsonl in the same run folder",
+    )
+    p_export.add_argument(
+        "--parts",
+        type=_parts_arg,
+        default=None,
+        help=(
+            "Comma-separated corpus part types when --corpus is set "
+            f"({','.join(CORPUS_PARTS)}; all; default: {','.join(DEFAULT_CORPUS_PARTS)})"
+        ),
+    )
     p_export.add_argument("--mode", choices=MODES, default="conversation")
     p_export.add_argument(
         "--no-thinking",
@@ -1283,6 +1329,9 @@ def main():
         parser.print_help(sys.stderr)
         sys.exit(EXIT_USAGE)
 
+    if args.command == "export" and getattr(args, "parts", None) and not getattr(args, "corpus", False):
+        parser.error("--parts requires --corpus")
+
     if args.command == "export":
         (
             include_thinking,
@@ -1303,6 +1352,8 @@ def main():
             truncate_tools,
             args.truncate_from,
             write_jsonl_file=args.jsonl,
+            write_corpus_file=args.corpus,
+            corpus_parts=args.parts,
             dry_run=args.dry_run,
             run_label=args.run_label,
             session_ids=args.sessions,
