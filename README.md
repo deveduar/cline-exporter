@@ -431,6 +431,9 @@ exports/
   Product manifests (`jsonl`/`memory`/`corpus`) add
   `jsonl_file`, `output_file`, `raw`, `limit`, `record_count`,
   `root_session_count`, `selected_session_count`, and `parts` (corpus only).
+  Corpus manifests also include a `sessions` array with per-root-session `id`,
+  `title`, `created_at`, and `updated_at`, so launchers can resolve titles
+  without reading `corpus.jsonl`.
 
 ## Fidelity metadata
 

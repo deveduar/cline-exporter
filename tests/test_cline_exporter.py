@@ -500,6 +500,11 @@ class ProductTests(unittest.TestCase):
                 "thought-session",
             },
         )
+        manifest_sessions = {s["id"]: s for s in manifest["sessions"]}
+        self.assertEqual(set(manifest_sessions), {"root-session"})
+        self.assertEqual(manifest_sessions["root-session"]["title"], root.name)
+        self.assertTrue(manifest_sessions["root-session"]["created_at"])
+        self.assertTrue(manifest_sessions["root-session"]["updated_at"])
 
         with_thinking = export_corpus(
             self.root,

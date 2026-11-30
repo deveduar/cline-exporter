@@ -779,6 +779,16 @@ def export_products(
         "root_session_count": len(roots),
         "project_count": len({s.project_folder for s in sessions}),
     }
+    if product == "corpus":
+        manifest["sessions"] = [
+            {
+                "id": root.id,
+                "title": root.name,
+                "created_at": _session_metadata(root)["created_at"],
+                "updated_at": _session_metadata(root)["updated_at"],
+            }
+            for root in roots
+        ]
     (run_root / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
