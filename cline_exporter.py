@@ -419,8 +419,8 @@ def export_all(
     else:
         manifest["corpus_file"] = None
 
-    manifest_file = run_root / "manifest.json"
-    manifest_file.write_text(
+    metadata_file = run_root / "metadata.json"
+    metadata_file.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return manifest
@@ -789,7 +789,7 @@ def export_products(
             }
             for session in roots
         ]
-    (run_root / "manifest.json").write_text(
+    (run_root / "metadata.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return manifest

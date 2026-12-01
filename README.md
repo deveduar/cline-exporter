@@ -44,7 +44,7 @@ python cline_exporter.py memory
 python cline_exporter.py corpus
 ```
 
-Each run creates its own top-level folder so manifests never overwrite each other.
+Each run creates its own top-level folder so metadata files never overwrite each other.
 A single `export` invocation writes its selected products into that one folder.
 Markdown files are grouped into `<YYYY-MM-DD>_<project>_<hash12>` project folders;
 the date is the newest included session in the project and the suffix is the first
@@ -133,7 +133,7 @@ form, plus a `revision` token for each session. `created` and `updated` remain
 compatibility aliases. The revision combines the modification time and size of
 the source messages and session metadata files; use `updated_at` for display and
 ordering. It supports lightweight change checks by launchers and is not a
-content hash. Export `manifest.json` records the same per-session timestamps and
+content hash. Export `metadata.json` records the same per-session timestamps and
 revision. Run folders use UTC `YYYYMMDDTHHMMSSZ` stamps (`<stamp>_<label>`; the label defaults to `<mode>` for `export` and `<product>` for `jsonl`/`memory`/`corpus`, and `--run-label` overrides it). Markdown files are
 written directly into `<run>/<YYYY-MM-DD>_<project>_<hash12>/` (no per-session
 folder) as `<YYYY-MM-DD>_<title>_<mode>.md`, using the UTC last-modified date of
@@ -272,10 +272,10 @@ python cline_exporter.py jsonl [options]
 | `--data-dir PATH` | none | Resolve `<data-dir>/data/sessions` |
 
 Each `jsonl` run creates its own `<out>/<timestamp>_jsonl/` folder with
-`manifest.json` and `all_sessions.jsonl` (`all_sessions_raw.jsonl` with
+`metadata.json` and `all_sessions.jsonl` (`all_sessions_raw.jsonl` with
 `--raw`).
 
-`export` writes Markdown and a manifest by default. Add `--jsonl` to include
+`export` writes Markdown and metadata by default. Add `--jsonl` to include
 `all_sessions.jsonl` in that same run bundle. The standalone `jsonl` command
 creates its own `<out>/<timestamp>_jsonl/` run folder.
 Each line contains one session with metadata, usage, models, and the full raw
@@ -297,7 +297,7 @@ the sibling `<id>.json`).
 
 Every wrapped envelope includes `project`, derived from the last component of
 `cwd` (Windows `\` and POSIX `/` both work), then `workspace_root`, then
-`no-project`. Markdown manifest entries record `file` as a path relative to the
+`no-project`. Markdown metadata entries record `file` as a path relative to the
 run folder that starts with that project folder, plus `absolute_file` for
 convenience.
 
@@ -387,30 +387,30 @@ Assistant messages may include `modelInfo` (`id`, `provider`, `family`) and
 
 ## Output layout (one folder per run)
 
-Every run creates its own top-level folder, so manifests never overwrite each
+Every run creates its own top-level folder, so metadata files never overwrite each
 other. Markdown sessions are grouped by canonical project; JSONL-like products
 write one file at the run root:
 
 ```
 exports/
   20261105T034500Z_conversation/              # <UTC run timestamp>_<mode>
-    manifest.json                              # manifest for this run only
+    metadata.json                              # manifest for this run only
     2026-11-17_my-project_a289bbc5b59c/        # <newest date>_<project>_<hash12>
       2026-11-17_my-task_conversation.md       # <UTC modified date>_<slug>_<mode>.md
       2026-11-17_my-task_conversation@2.md     # deterministic collision suffix
   20261105T035120Z_full/                       # add --jsonl to include JSONL here
-    manifest.json
+    metadata.json
     all_sessions.jsonl                         # only with --jsonl
     2026-11-17_my-project_a289bbc5b59c/
       2026-11-17_my-task_full.md
   20261105T041000Z_jsonl/                      # standalone `jsonl` run
-    manifest.json
+    metadata.json
     all_sessions.jsonl
   20261105T042000Z_memory/                     # standalone `memory` run
-    manifest.json
+    metadata.json
     memory.jsonl
   20261105T043000Z_corpus/                     # standalone `corpus` run
-    manifest.json
+    metadata.json
     corpus.jsonl
 ```
 
@@ -423,15 +423,15 @@ exports/
   `no-project_<hash12>` is used when neither path provides a usable component.
 - JSONL is opt-in for Markdown exports (`--jsonl`); the standalone `jsonl`
   command always creates a JSONL-only run bundle.
-- `manifest.json` always records `tool`, `version`, `exported_at`, `run_folder`,
+- `metadata.json` always records `tool`, `version`, `exported_at`, `run_folder`,
   `source`, `product`, `sessions_root`, `session_count`, and `project_count`.
-  Markdown manifests add `mode`, fidelity/include/truncation fields, `totals`,
+  Markdown metadata adds `mode`, fidelity/include/truncation fields, `totals`,
   and a `sessions` array whose entries have a project-folder-prefixed relative
   `file` plus `absolute_file`, `project_id`, `project_date`, and `project_folder`.
-  Product manifests (`jsonl`/`memory`/`corpus`) add
+  Product metadata (`jsonl`/`memory`/`corpus`) adds
   `jsonl_file`, `output_file`, `raw`, `limit`, `record_count`,
   `root_session_count`, `selected_session_count`, and `parts` (corpus only).
-  Corpus and memory manifests also include a `sessions` array with per-root-session
+  Corpus and memory metadata also include a `sessions` array with per-root-session
   `id`, `title`, `created_at`, and `updated_at`, so launchers can resolve titles
   without reading exported JSONL streams.
 
@@ -500,18 +500,18 @@ not split per model.
 
 If the session uses subagents, `usage` covers this session's messages while
 `metadata.aggregateUsage` may include subagent sessions stored in other
-folders. The per-session metadata envelope (Markdown manifest entries, JSONL
+folders. The per-session metadata envelope (Markdown metadata entries, JSONL
 records, and corpus `metadata`) includes `aggregate_usage` and
 `aggregated_agents_cost` separately.
 
-Markdown `manifest.json` files add the mode, include flags, truncation settings,
+Markdown `metadata.json` files add the mode, include flags, truncation settings,
 and a `sessions` array. Each entry carries the project-prefixed relative `file`
 (plus `absolute_file`), source/source_root, the fidelity fields shown above,
 usage/cost/models, and curated Cline metadata
 (`status`, `ended_at`, `workspace_root`, `team_name`, `git_branch`,
 `checkpoint_latest`, `session_origin`, subagent fields). They also include a
 `totals` object with session/message counts and summed tokens/cost. JSONL
-product manifests do not include per-session fidelity fields; their records and
+product metadata files do not include per-session fidelity fields; their records and
 documents carry the metadata envelope and raw content instead.
 
 
@@ -550,7 +550,7 @@ python cline_exporter.py export --sessions-root "~/Library/Application Support/C
 - Folder names are sanitized to avoid invalid characters (`<>:"/\|?*`).
 - Project names accept both `\` and `/` separators (for example,
   `C:\work\my-project` and `/work/my-project` both produce `my-project`).
-- Relative manifest paths use `/` separators on every platform.
+- Relative metadata paths use `/` separators on every platform.
 
 ## Roadmap
 
