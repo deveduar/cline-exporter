@@ -712,6 +712,12 @@ class SubagentDiscoveryTests(unittest.TestCase):
         manifest = export_memory(self.root, None, self.out)
         self.assertEqual(manifest["session_count"], 1)
         self.assertEqual(manifest["selected_session_count"], 3)
+        self.assertEqual(len(manifest["sessions"]), 1)
+        session_meta = manifest["sessions"][0]
+        self.assertEqual(session_meta["id"], "root-1")
+        self.assertEqual(session_meta["title"], "root request")
+        self.assertEqual(session_meta["created_at"], by_id["root-1"].created_at)
+        self.assertEqual(session_meta["updated_at"], by_id["root-1"].updated_at)
         records = read_jsonl(manifest["jsonl_file"])
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["id"], "root-1")
