@@ -394,7 +394,7 @@ write one file at the run root:
 ```
 exports/
   20261105T034500Z_conversation/              # <UTC run timestamp>_<mode>
-    metadata.json                              # manifest for this run only
+    metadata.json                              # metadata for this run only
     2026-11-17_my-project_a289bbc5b59c/        # <newest date>_<project>_<hash12>
       2026-11-17_my-task_conversation.md       # <UTC modified date>_<slug>_<mode>.md
       2026-11-17_my-task_conversation@2.md     # deterministic collision suffix
@@ -435,7 +435,7 @@ exports/
   `id`, `title`, `created_at`, and `updated_at`, so launchers can resolve titles
   without reading exported JSONL streams.
 
-## Fidelity metadata
+## Fidelity and run metadata
 
 In each `.md` frontmatter:
 
