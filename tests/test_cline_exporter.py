@@ -14,7 +14,7 @@ from cline_exporter import (
     _session_metadata,
     export_all,
     export_corpus,
-    export_jsonl,
+    export_corpus,
     export_memory,
     export_products,
 )
@@ -258,7 +258,6 @@ class MarkdownLayoutTests(unittest.TestCase):
             0,
             0,
             "end",
-            write_jsonl_file=True,
             write_corpus_file=True,
             corpus_parts=("all",),
         )
@@ -266,8 +265,7 @@ class MarkdownLayoutTests(unittest.TestCase):
         self.assertEqual(
             [p.name for p in self.out.iterdir() if p.is_dir()], [run_dir.name]
         )
-        self.assertEqual(manifest["products"], ["markdown", "jsonl", "corpus"])
-        self.assertEqual(Path(manifest["jsonl_file"]), run_dir / "all_sessions.jsonl")
+        self.assertEqual(manifest["products"], ["markdown", "corpus"])
         self.assertEqual(Path(manifest["corpus_file"]), run_dir / "corpus.jsonl")
         self.assertTrue((run_dir / "corpus.jsonl").is_file())
         doc = read_jsonl(manifest["corpus_file"])[0]
@@ -437,12 +435,12 @@ class ProductTests(unittest.TestCase):
         manifest = export_memory(self.root, None, self.out)
         run_dir = Path(manifest["run_folder"])
         self.assertTrue(run_dir.name.endswith("_memory"))
-        self.assertEqual(Path(manifest["jsonl_file"]).name, "memory.jsonl")
+        self.assertEqual(Path(manifest["output_file"]).name, "memory.jsonl")
         self.assertEqual(manifest["product"], "memory")
         self.assertEqual(manifest["session_count"], 1)
         self.assertEqual(manifest["selected_session_count"], 4)
         self.assertEqual(manifest["root_session_count"], 1)
-        records = read_jsonl(manifest["jsonl_file"])
+        records = read_jsonl(manifest["output_file"])
         self.assertEqual(len(records), 1)
         record = records[0]
         self.assertEqual(record["id"], "root-session")
@@ -471,11 +469,11 @@ class ProductTests(unittest.TestCase):
                 thinking_msg("assistant", "hidden thought"),
             ],
         )
-        manifest = export_corpus(self.root, None, self.out, parts=("text",))
+        manifest = export_products("corpus",self.root, None, self.out, parts=("text",))
         run_dir = Path(manifest["run_folder"])
         self.assertTrue(run_dir.name.endswith("_corpus"))
-        self.assertEqual(Path(manifest["jsonl_file"]).name, "corpus.jsonl")
-        docs = read_jsonl(manifest["jsonl_file"])
+        self.assertEqual(Path(manifest["output_file"]).name, "corpus.jsonl")
+        docs = read_jsonl(manifest["output_file"])
         self.assertEqual(len(docs), 1)
         own = docs[0]
         self.assertEqual(own["id"], "root-session")
@@ -506,14 +504,14 @@ class ProductTests(unittest.TestCase):
         self.assertTrue(manifest_sessions["root-session"]["created_at"])
         self.assertTrue(manifest_sessions["root-session"]["updated_at"])
 
-        with_thinking = export_corpus(
+        with_thinking = export_products("corpus",
             self.root,
             None,
             self.out,
             parts=("text", "thinking"),
             session_ids=session.id,
         )
-        doc = read_jsonl(with_thinking["jsonl_file"])[0]
+        doc = read_jsonl(with_thinking["output_file"])[0]
         self.assertIn("visible text", doc["text"])
         self.assertIn("hidden thought", doc["text"])
 
@@ -532,16 +530,16 @@ class ProductTests(unittest.TestCase):
                 }
             ],
         )
-        other = export_corpus(self.root, None, self.out, parts=("other",))
-        doc = read_jsonl(other["jsonl_file"])[0]
+        other = export_products("corpus",self.root, None, self.out, parts=("other",))
+        doc = read_jsonl(other["output_file"])[0]
         self.assertEqual([item["type"] for item in doc["content"]], ["other"])
         self.assertIn("abc123", doc["text"])
         self.assertIn("image/png", doc["text"])
         self.assertNotIn("visible text", doc["text"])
         self.assertEqual(doc["parts"], ["other"])
 
-        everything = export_corpus(self.root, None, self.out, parts=("all",))
-        doc = read_jsonl(everything["jsonl_file"])[0]
+        everything = export_products("corpus",self.root, None, self.out, parts=("all",))
+        doc = read_jsonl(everything["output_file"])[0]
         self.assertEqual(
             [item["type"] for item in doc["content"]], ["text", "other"]
         )
@@ -549,32 +547,25 @@ class ProductTests(unittest.TestCase):
         self.assertIn("abc123", doc["text"])
         self.assertIn("other", doc["parts"])
 
-        text_only = export_corpus(self.root, None, self.out, parts=("text",))
-        doc = read_jsonl(text_only["jsonl_file"])[0]
+        text_only = export_products("corpus",self.root, None, self.out, parts=("text",))
+        doc = read_jsonl(text_only["output_file"])[0]
         self.assertEqual([item["type"] for item in doc["content"]], ["text"])
         self.assertNotIn("abc123", doc["text"])
 
-    def test_legacy_jsonl_unchanged(self):
+    def test_corpus_product_export(self):
         make_session(
             self.root,
             "legacy",
             cwd="/work/legacy",
             messages=[text_msg("user", "legacy text")],
         )
-        manifest = export_jsonl(self.root, None, self.out)
+        manifest = export_products("corpus",self.root, None, self.out)
         run_dir = Path(manifest["run_folder"])
-        self.assertTrue(run_dir.name.endswith("_jsonl"))
-        self.assertEqual(Path(manifest["jsonl_file"]).name, "all_sessions.jsonl")
+        self.assertTrue(run_dir.name.endswith("_corpus"))
+        self.assertEqual(Path(manifest["output_file"]).name, "corpus.jsonl")
         self.assertEqual(manifest["session_count"], 1)
-        records = read_jsonl(manifest["jsonl_file"])
-        self.assertEqual(records[0]["messages"][0]["content"][0]["text"], "legacy text")
-        self.assertEqual(records[0]["project"], "legacy")
-
-        raw_manifest = export_jsonl(self.root, None, self.out, raw=True)
-        self.assertEqual(
-            Path(raw_manifest["jsonl_file"]).name, "all_sessions_raw.jsonl"
-        )
-        self.assertIn("messages", read_jsonl(raw_manifest["jsonl_file"])[0])
+        docs = read_jsonl(manifest["output_file"])
+        self.assertIn("legacy text", docs[0]["text"])
 
     def test_dry_run_writes_nothing(self):
         make_session(
@@ -584,12 +575,12 @@ class ProductTests(unittest.TestCase):
             messages=[text_msg("user", "dry text")],
         )
         before = sorted(p.name for p in self.out.iterdir()) if self.out.exists() else []
-        for product in ("jsonl", "memory", "corpus"):
+        for product in ("corpus", "memory"):
             manifest = export_products(product, self.root, None, self.out, dry_run=True)
             self.assertTrue(manifest["dry_run"])
             self.assertFalse(manifest["writes"])
             self.assertIsNone(manifest["run_folder"])
-            self.assertIsNone(manifest["jsonl_file"])
+            self.assertIsNone(manifest["output_file"])
             self.assertIsNone(manifest["output_file"])
             self.assertEqual(manifest["product"], product)
         after = sorted(p.name for p in self.out.iterdir()) if self.out.exists() else []
@@ -718,7 +709,7 @@ class SubagentDiscoveryTests(unittest.TestCase):
         self.assertEqual(session_meta["title"], "root request")
         self.assertEqual(session_meta["created_at"], by_id["root-1"].created_at)
         self.assertEqual(session_meta["updated_at"], by_id["root-1"].updated_at)
-        records = read_jsonl(manifest["jsonl_file"])
+        records = read_jsonl(manifest["output_file"])
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["id"], "root-1")
         self.assertEqual(
@@ -726,8 +717,8 @@ class SubagentDiscoveryTests(unittest.TestCase):
             {"root-1__explore", "root-1__explore__task"},
         )
 
-        corpus = export_corpus(self.root, None, self.out, parts=("text",))
-        docs = read_jsonl(corpus["jsonl_file"])
+        corpus = export_products("corpus",self.root, None, self.out, parts=("text",))
+        docs = read_jsonl(corpus["output_file"])
         self.assertEqual(len(docs), 1)
         self.assertIn("root request", docs[0]["text"])
         self.assertIn("explore output", docs[0]["text"])
@@ -735,8 +726,6 @@ class SubagentDiscoveryTests(unittest.TestCase):
         self.assertNotIn("nested output", docs[0]["text"])
         self.assertEqual(docs[0]["session_count"], 3)
 
-        raw = export_jsonl(self.root, None, self.out, raw=True)
-        self.assertEqual(len(read_jsonl(raw["jsonl_file"])), 4)
 
     def test_db_parent_linkage_is_used(self):
         make_session(
@@ -773,7 +762,7 @@ class SubagentDiscoveryTests(unittest.TestCase):
         self.assertEqual(child["db_parent_session_id"], "other-root")
         self.assertEqual(child["agent_id"], "agent-db-child")
         self.assertEqual(child["parent_session_id"], "other-root")
-        records = read_jsonl(export_memory(self.root, None, self.out)["jsonl_file"])
+        records = read_jsonl(export_memory(self.root, None, self.out)["output_file"])
         self.assertEqual({r["id"] for r in records}, {"other-root", "source-root"})
         other = next(r for r in records if r["id"] == "other-root")
         self.assertEqual([c["id"] for c in other["subagents"]], ["source-root__explore"])
@@ -795,12 +784,12 @@ class SubagentDiscoveryTests(unittest.TestCase):
                 "subagent": "agent-loop",
             },
         )
-        records = read_jsonl(export_memory(self.root, None, self.out)["jsonl_file"])
+        records = read_jsonl(export_memory(self.root, None, self.out)["output_file"])
         self.assertEqual(
             sorted(nested_ids(records)), ["cycle-root", "cycle-root__loop"]
         )
-        corpus = export_corpus(self.root, None, self.out, parts=("text",))
-        self.assertEqual(len(read_jsonl(corpus["jsonl_file"])), 2)
+        corpus = export_products("corpus",self.root, None, self.out, parts=("text",))
+        self.assertEqual(len(read_jsonl(corpus["output_file"])), 2)
 
 
 class TreeEdgeCaseTests(unittest.TestCase):
@@ -815,7 +804,7 @@ class TreeEdgeCaseTests(unittest.TestCase):
 
     def memory_records(self):
         manifest = export_memory(self.root, None, self.out)
-        return read_jsonl(manifest["jsonl_file"]), manifest
+        return read_jsonl(manifest["output_file"]), manifest
 
     def test_unresolved_session_id_does_not_fall_back_to_agent_id(self):
         make_session(
@@ -886,8 +875,8 @@ class TreeEdgeCaseTests(unittest.TestCase):
         records, _ = self.memory_records()
         self.assertEqual(sorted(nested_ids(records)), ["cycle-a", "cycle-b"])
 
-        corpus = export_corpus(self.root, None, self.out, parts=("text",))
-        docs = read_jsonl(corpus["jsonl_file"])
+        corpus = export_products("corpus",self.root, None, self.out, parts=("text",))
+        docs = read_jsonl(corpus["output_file"])
         self.assertEqual(sorted(d["id"] for d in docs), ["cycle-b"])
         session_ids = [item["id"] for item in docs[0]["sessions"]]
         self.assertEqual(sorted(session_ids), ["cycle-a", "cycle-b"])
@@ -946,9 +935,9 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(manifest["product"], "memory")
         self.assertEqual(manifest["session_count"], 1)
         self.assertEqual(manifest["selected_session_count"], 2)
-        self.assertEqual(Path(manifest["jsonl_file"]).name, "memory.jsonl")
+        self.assertEqual(Path(manifest["output_file"]).name, "memory.jsonl")
         self.assertTrue(Path(manifest["run_folder"]).name.endswith("_memory"))
-        records = read_jsonl(manifest["jsonl_file"])
+        records = read_jsonl(manifest["output_file"])
         self.assertEqual(records[0]["id"], "cli-root")
         self.assertEqual(records[0]["subagents"][0]["id"], "cli-child")
         self.assertTrue(out.exists())
@@ -967,7 +956,7 @@ class CommandLineTests(unittest.TestCase):
         manifest = json.loads(result.stdout)
         self.assertEqual(manifest["product"], "corpus")
         self.assertEqual(manifest["parts"], ["text", "thinking"])
-        doc = read_jsonl(manifest["jsonl_file"])[0]
+        doc = read_jsonl(manifest["output_file"])[0]
         self.assertIn("cli root text", doc["text"])
         self.assertIn("cli child text", doc["text"])
         self.assertIn("cli hidden thought", doc["text"])
@@ -984,7 +973,7 @@ class CommandLineTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 manifest = json.loads(result.stdout)
-                doc = read_jsonl(manifest["jsonl_file"])[0]
+                doc = read_jsonl(manifest["output_file"])[0]
                 self.assertIn("other", doc["parts"])
                 other_items = [
                     item for item in doc["content"] if item["type"] == "other"
@@ -1001,7 +990,6 @@ class CommandLineTests(unittest.TestCase):
             "export",
             "--mode",
             "full",
-            "--jsonl",
             "--corpus",
             "--parts",
             "all",
@@ -1014,7 +1002,7 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(
             [p.name for p in out.iterdir() if p.is_dir()], [run_dir.name]
         )
-        self.assertEqual(manifest["products"], ["markdown", "jsonl", "corpus"])
+        self.assertEqual(manifest["products"], ["markdown", "corpus"])
         self.assertEqual(Path(manifest["corpus_file"]), run_dir / "corpus.jsonl")
         doc = read_jsonl(manifest["corpus_file"])[0]
         self.assertIn("cli root text", doc["text"])
@@ -1030,7 +1018,7 @@ class CommandLineTests(unittest.TestCase):
     def test_cli_dry_run_json(self):
         for command, product in (
             ("export", "markdown"),
-            ("jsonl", "jsonl"),
+            ("corpus", "corpus"),
             ("memory", "memory"),
             ("corpus", "corpus"),
         ):
@@ -1042,7 +1030,7 @@ class CommandLineTests(unittest.TestCase):
                 self.assertTrue(manifest["dry_run"])
                 self.assertFalse(manifest["writes"])
                 self.assertIsNone(manifest["run_folder"])
-                self.assertIsNone(manifest.get("jsonl_file"))
+                self.assertIsNone(manifest.get("output_file"))
                 self.assertFalse(out.exists())
 
 

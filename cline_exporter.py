@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export Cline CLI 3.x sessions to Markdown, JSONL, memory, and corpus.
+"""Export Cline CLI 3.x sessions to Markdown, memory, and corpus.
 
 Reads `<sessions_root>/<id>/<id>.messages.json` plus `<id>.json` metadata,
 including subagent transcripts inside root folders, orders sessions by local
@@ -12,7 +12,6 @@ Usage:
     python cline_exporter.py export --mode full --no-tools --truncate 4000
     python cline_exporter.py export --mode full --truncate 4000 --truncate-from start
     python cline_exporter.py export --dry-run
-    python cline_exporter.py jsonl
     python cline_exporter.py memory
     python cline_exporter.py corpus
     python cline_exporter.py --check --json
@@ -43,11 +42,9 @@ EXIT_USAGE = 2
 EXIT_NO_DATA = 3
 
 DEFAULT_OUTPUT_DIR = "exports"
-JSONL_FILENAME = "all_sessions.jsonl"
-RAW_JSONL_FILENAME = "all_sessions_raw.jsonl"
 MEMORY_FILENAME = "memory.jsonl"
 CORPUS_FILENAME = "corpus.jsonl"
-PRODUCTS = ("jsonl", "memory", "corpus")
+PRODUCTS = ("memory", "corpus")
 CORPUS_PARTS = ("text", "thinking", "tool_use", "tool_result", "other")
 NAMED_CORPUS_PARTS = CORPUS_PARTS[:-1]
 DEFAULT_CORPUS_PARTS = ("text",)
@@ -282,7 +279,6 @@ def export_all(
     truncate_thinking,
     truncate_tools,
     truncate_from,
-    write_jsonl_file=False,
     dry_run=False,
     run_label=None,
     session_ids=None,
@@ -295,8 +291,6 @@ def export_all(
     _prepare_project_folders(sessions)
     selected_parts = _parse_parts(corpus_parts) if write_corpus_file else []
     products = ["markdown"]
-    if write_jsonl_file:
-        products.append("jsonl")
     if write_corpus_file:
         products.append("corpus")
 
@@ -316,7 +310,6 @@ def export_all(
             "project_count": len({s["project_folder"] for s in sessions_meta}),
             "mode": mode,
             "run_label": run_label or mode,
-            "jsonl_file": None,
             "corpus_file": None,
             "parts": selected_parts or None,
             "include_thinking": include_thinking,
@@ -394,27 +387,14 @@ def export_all(
     manifest["project_count"] = len({s["project_folder"] for s in manifest["sessions"]})
     manifest["totals"] = _compute_totals(manifest["sessions"])
 
-    if write_jsonl_file:
-        jsonl_file = run_root / JSONL_FILENAME
-        write_jsonl(jsonl_file, (_session_jsonl_line(s) for s in sessions))
-        manifest["jsonl_file"] = str(jsonl_file)
-    else:
-        manifest["jsonl_file"] = None
-
     if write_corpus_file:
         roots, children = build_session_tree(sessions)
         corpus_file = run_root / CORPUS_FILENAME
-        write_jsonl(
-            corpus_file,
-            (
-                json.dumps(
-                    _corpus_payload(root, children, selected_parts),
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
-                for root in roots
-            ),
-        )
+        corpus_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(corpus_file, "w", encoding="utf-8") as fh:
+            for root in roots:
+                fh.write(json.dumps(_corpus_payload(root, children, selected_parts), ensure_ascii=False, separators=(",", ":")))
+                fh.write("\n")
         manifest["corpus_file"] = str(corpus_file)
     else:
         manifest["corpus_file"] = None
@@ -426,50 +406,12 @@ def export_all(
     return manifest
 
 
-def _raw_jsonl_lines(sessions_root, limit):
-    root = Path(sessions_root)
-    files = sorted(root.rglob("*.messages.json"))
-    if limit:
-        files = files[:limit]
-    for path in files:
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError) as exc:
-            print(f"Skipping {path}: {exc}", file=sys.stderr)
-            continue
-        yield json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-
-
-def _session_jsonl_line(session):
-    payload = _session_metadata(session)
-    payload["messages"] = session.messages
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-
-
-def _wrapped_jsonl_lines(sessions_root, limit):
-    sessions = discover_sessions(sessions_root, limit=limit)
-    for session in sessions:
-        yield _session_jsonl_line(session)
-
-
-def write_jsonl(output_file, lines):
-    output_file = Path(output_file)
-    output_file.parent.mkdir(parents=True, exist_ok=True)
-    count = 0
-    with open(output_file, "w", encoding="utf-8") as fh:
-        for line in lines:
-            fh.write(line)
-            fh.write("\n")
-            count += 1
-    return count
-
-
-def _product_filename(product, raw=False):
+def _product_filename(product):
     if product == "memory":
         return MEMORY_FILENAME
     if product == "corpus":
         return CORPUS_FILENAME
-    return RAW_JSONL_FILENAME if raw else JSONL_FILENAME
+    raise ValueError(f"Unknown product: {product}")
 
 
 def _parse_parts(value, strict=False):
@@ -674,7 +616,6 @@ def export_products(
     sessions_root,
     limit,
     out_root,
-    raw=False,
     dry_run=False,
     run_label=None,
     session_ids=None,
@@ -690,7 +631,7 @@ def export_products(
     roots, children = (
         build_session_tree(sessions) if product in ("memory", "corpus") else ([], {})
     )
-    output_count = len(sessions) if product == "jsonl" else len(roots)
+    output_count = len(roots)
 
     if dry_run:
         manifest = {
@@ -703,11 +644,9 @@ def export_products(
             "source": "cli",
             "product": product,
             "run_label": run_label or product,
-            "raw": raw if product == "jsonl" else False,
             "parts": selected_parts if product == "corpus" else None,
             "sessions_root": str(sessions_root),
             "limit": limit,
-            "jsonl_file": None,
             "output_file": None,
             "session_count": output_count,
             "selected_session_count": len(sessions),
@@ -723,22 +662,8 @@ def export_products(
     run_root = _unique_dir(base, f"{run_ts}_{run_label}")
     run_root.mkdir(parents=True, exist_ok=True)
 
-    output_file = run_root / _product_filename(product, raw)
-    if product == "jsonl" and raw:
-        if session_ids or since or filter_text or limit:
-            files = [s.messages_file for s in sessions if s.messages_file.exists()]
-            lines = []
-            for path in files:
-                try:
-                    data = json.loads(path.read_text(encoding="utf-8"))
-                    lines.append(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
-                except (json.JSONDecodeError, OSError) as exc:
-                    print(f"Skipping {path}: {exc}", file=sys.stderr)
-        else:
-            lines = list(_raw_jsonl_lines(sessions_root, limit))
-    elif product == "jsonl":
-        lines = [_session_jsonl_line(s) for s in sessions]
-    elif product == "memory":
+    output_file = run_root / _product_filename(product)
+    if product == "memory":
         lines = [
             json.dumps(
                 _memory_payload(root, children),
@@ -757,7 +682,13 @@ def export_products(
             for root in roots
         ]
 
-    count = write_jsonl(output_file, lines)
+    count = 0
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_file, "w", encoding="utf-8") as fh:
+        for line in lines:
+            fh.write(line)
+            fh.write("\n")
+            count += 1
 
     manifest = {
         "tool": "cline_exporter",
@@ -767,13 +698,11 @@ def export_products(
         "source": "cli",
         "product": product,
         "run_label": run_label,
-        "raw": raw if product == "jsonl" else False,
         "parts": selected_parts if product == "corpus" else None,
         "sessions_root": str(sessions_root),
         "limit": limit,
-        "jsonl_file": str(output_file),
         "output_file": str(output_file),
-        "session_count": count if product == "jsonl" else len(roots),
+        "session_count": len(roots),
         "record_count": count,
         "selected_session_count": len(sessions),
         "root_session_count": len(roots),
@@ -793,29 +722,6 @@ def export_products(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return manifest
-
-
-def export_jsonl(
-    sessions_root,
-    limit,
-    out_root,
-    raw=False,
-    dry_run=False,
-    session_ids=None,
-    since=None,
-    filter_text=None,
-):
-    return export_products(
-        "jsonl",
-        sessions_root,
-        limit,
-        out_root,
-        raw=raw,
-        dry_run=dry_run,
-        session_ids=session_ids,
-        since=since,
-        filter_text=filter_text,
-    )
 
 
 def export_memory(
@@ -1104,7 +1010,7 @@ def build_parser():
     )
 
     parser = argparse.ArgumentParser(
-        description="Export Cline CLI sessions to Markdown, JSONL, memory, and corpus",
+        description="Export Cline CLI sessions to Markdown, memory, and corpus",
         parents=[common],
     )
     parser.add_argument(
@@ -1134,11 +1040,6 @@ def build_parser():
         "--out",
         default=None,
         help=f"Output base folder (default: ./{DEFAULT_OUTPUT_DIR})",
-    )
-    p_export.add_argument(
-        "--jsonl",
-        action="store_true",
-        help="Also write all_sessions.jsonl with full raw session data",
     )
     p_export.add_argument(
         "--corpus",
@@ -1198,22 +1099,6 @@ def build_parser():
         choices=TRUNCATE_FROM,
         default="end",
         help="Keep the start (end) or the end (start) of truncated parts",
-    )
-
-    p_jsonl = sub.add_parser(
-        "jsonl",
-        parents=[common],
-        help="Write all sessions to all_sessions.jsonl (legacy product)",
-    )
-    p_jsonl.add_argument(
-        "--out",
-        default=None,
-        help=f"Output base folder (default: ./{DEFAULT_OUTPUT_DIR})",
-    )
-    p_jsonl.add_argument(
-        "--raw",
-        action="store_true",
-        help="One line per <id>.messages.json file (no metadata wrapper)",
     )
 
     p_memory = sub.add_parser(
@@ -1361,7 +1246,6 @@ def main():
             truncate_thinking,
             truncate_tools,
             args.truncate_from,
-            write_jsonl_file=args.jsonl,
             write_corpus_file=args.corpus,
             corpus_parts=args.parts,
             dry_run=args.dry_run,
@@ -1392,7 +1276,6 @@ def main():
             sessions_root,
             args.limit,
             args.out,
-            raw=getattr(args, "raw", False),
             dry_run=args.dry_run,
             run_label=args.run_label,
             session_ids=args.sessions,
@@ -1407,7 +1290,7 @@ def main():
             if args.dry_run:
                 print(f"[dry-run] {count} session(s) found ({args.command}); no files written")
             else:
-                out_file = manifest.get("jsonl_file")
+                out_file = manifest.get("output_file")
                 print(f"Exported {count} session(s) to: {out_file}")
 
         if args.dry_run and count == 0:
